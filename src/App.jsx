@@ -43,6 +43,8 @@ function App() {
   const [admissao, setAdmissao] = useState('');
   const [demissao, setDemissao] = useState('');
   const [tipoRescisao, setTipoRescisao] = useState('sem_justa_causa');
+  const [incluirDecimoRescisao, setIncluirDecimoRescisao] = useState(true);
+  const [incluirFeriasRescisao, setIncluirFeriasRescisao] = useState(true);
   const [avisoPrevioIndenizado, setAvisoPrevioIndenizado] = useState(false);
   const [resultadoRescisao, setResultadoRescisao] = useState(null);
   const [tipoVinculoRescisao, setTipoVinculoRescisao] = useState('clt');
@@ -466,16 +468,11 @@ function App() {
     if (!validarSaldoSalario('rescisao')) return;
     const saldoSalarioOriginal = (salario / 30) * diasTrabalhados;
     const saldoSalario = calcularSaldoSalario('rescisao', salario, saldoSalarioOriginal);
-    let decimoTerceiro = (salario / 12) * avosValidos;
-    let feriasBase = (salario / 12) * avosValidos;
-    let tercoFerias = feriasBase / 3;
-    let valorAviso = avisoPrevioIndenizado ? salario : 0;
-
-    if (tipoRescisao === 'justa_causa') {
-        decimoTerceiro = 0;
-        feriasBase = 0;
-        tercoFerias = 0;
-    }
+    const valorProporcional = tipoRescisao === 'justa_causa' ? 0 : (salario / 12) * avosValidos;
+    const decimoTerceiro = incluirDecimoRescisao ? valorProporcional : 0;
+    const feriasBase = incluirFeriasRescisao ? valorProporcional : 0;
+    const tercoFerias = feriasBase / 3;
+    const valorAviso = avisoPrevioIndenizado ? salario : 0;
 
     const totalLiquido = saldoSalario + decimoTerceiro + feriasBase + tercoFerias + valorAviso;
 
@@ -1940,7 +1937,7 @@ function App() {
                                 <label className="block text-sm font-medium text-gray-700 mb-1">Tipo de Rescisão</label>
                                 <select
                                     value={tipoRescisao}
-                                    onChange={(e) => setTipoRescisao(e.target.value)}
+                                    onChange={(e) => { setTipoRescisao(e.target.value); setResultadoRescisao(null); }}
                                     className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
                                 >
                                     <option value="sem_justa_causa">Sem Justa Causa</option>
@@ -1969,6 +1966,26 @@ function App() {
                             </div>
                         </div>
 
+                        <fieldset disabled={tipoRescisao === 'justa_causa'} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <legend className="mb-2 text-sm font-semibold text-gray-800">Verbas proporcionais</legend>
+                            {[
+                                ['13º salário', incluirDecimoRescisao, setIncluirDecimoRescisao],
+                                ['Férias e adicional de 1/3', incluirFeriasRescisao, setIncluirFeriasRescisao],
+                            ].map(([nome, incluir, setIncluir]) => (
+                                <label key={nome} className="block text-sm font-medium text-gray-700">
+                                    {nome}
+                                    <select
+                                        value={incluir && tipoRescisao !== 'justa_causa' ? 'manter' : 'retirar'}
+                                        onChange={(e) => { setIncluir(e.target.value === 'manter'); setResultadoRescisao(null); }}
+                                        className="mt-1 w-full border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                                    >
+                                        <option value="manter">Manter</option>
+                                        <option value="retirar">Retirar</option>
+                                    </select>
+                                </label>
+                            ))}
+                        </fieldset>
+
                         {renderSaldoSalario('rescisao', parseFloat(salarioBase) || 0, demissao ? ((parseFloat(salarioBase) || 0) / 30) * parseInt(demissao.split('-')[2], 10) : 0)}
                         {renderBlocoRubricas()}
 
@@ -1992,18 +2009,24 @@ function App() {
                                         <span className="font-medium text-gray-900 text-base">{formatarMoeda(resultadoRescisao.saldoSalario)}</span>
                                     </div>
                                 )}
-                                <div className="flex justify-between items-center">
-                                    <span className="text-gray-600">13º Salário Proporcional:</span>
-                                    <span className="font-medium text-gray-900 text-base">{formatarMoeda(resultadoRescisao.decimoTerceiro)}</span>
-                                </div>
-                                <div className="flex justify-between items-center">
-                                    <span className="text-gray-600">Férias Proporcionais:</span>
-                                    <span className="font-medium text-gray-900 text-base">{formatarMoeda(resultadoRescisao.ferias)}</span>
-                                </div>
-                                <div className="flex justify-between items-center">
-                                    <span className="text-gray-600">1/3 de Férias:</span>
-                                    <span className="font-medium text-gray-900 text-base">{formatarMoeda(resultadoRescisao.tercoFerias)}</span>
-                                </div>
+                                {resultadoRescisao.decimoTerceiro > 0 && (
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-gray-600">13º Salário Proporcional:</span>
+                                        <span className="font-medium text-gray-900 text-base">{formatarMoeda(resultadoRescisao.decimoTerceiro)}</span>
+                                    </div>
+                                )}
+                                {resultadoRescisao.ferias > 0 && (
+                                    <>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-600">Férias Proporcionais:</span>
+                                            <span className="font-medium text-gray-900 text-base">{formatarMoeda(resultadoRescisao.ferias)}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-600">1/3 de Férias:</span>
+                                            <span className="font-medium text-gray-900 text-base">{formatarMoeda(resultadoRescisao.tercoFerias)}</span>
+                                        </div>
+                                    </>
+                                )}
 
                                 {resultadoRescisao.avisoPrevio > 0 && (
                                     <div className="flex justify-between items-center pt-2">
