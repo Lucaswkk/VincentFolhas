@@ -63,12 +63,14 @@ function App() {
   const [resultadoFerias, setResultadoFerias] = useState(null);
 
   const [salarioBase13, setSalarioBase13] = useState('');
-  const [mesesTrabalhados13, setMesesTrabalhados13] = useState('12');
+  const [inicio13, setInicio13] = useState('');
+  const [fim13, setFim13] = useState('');
   const [resultado13, setResultado13] = useState(null);
 
   const [salarioBaseCombinado, setSalarioBaseCombinado] = useState('');
   const [diasFeriasCombinado, setDiasFeriasCombinado] = useState('30');
-  const [meses13Combinado, setMeses13Combinado] = useState('12');
+  const [inicio13Combinado, setInicio13Combinado] = useState('');
+  const [fim13Combinado, setFim13Combinado] = useState('');
   const [rubricasCombinado, setRubricasCombinado] = useState([]);
   const [resultadoCombinado, setResultadoCombinado] = useState(null);
 
@@ -385,13 +387,44 @@ function App() {
   const sumProvs13 = provs13.reduce((a, b) => a + b.valor, 0);
   const sumDescs13 = descs13.reduce((a, b) => a + b.valor, 0);
 
+
+  const calcularAvos13PorDatas = (inicio, fim) => {
+    const converterData = (data) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(data || '')) return null;
+      const [ano, mes, dia] = data.split('-').map(Number);
+      const dataUTC = Date.UTC(ano, mes - 1, dia);
+      const dataVerificada = new Date(dataUTC);
+      if (dataVerificada.getUTCFullYear() !== ano || dataVerificada.getUTCMonth() !== mes - 1 || dataVerificada.getUTCDate() !== dia) return null;
+      return dataUTC;
+    };
+    const inicioUTC = converterData(inicio);
+    const fimUTC = converterData(fim);
+    if (inicioUTC === null || fimUTC === null || inicioUTC > fimUTC) return null;
+    const anoReferencia = new Date(fimUTC).getUTCFullYear();
+    const diaMs = 24 * 60 * 60 * 1000;
+    let avos = 0;
+    for (let mes = 0; mes < 12; mes++) {
+      const inicioMes = Date.UTC(anoReferencia, mes, 1);
+      const fimMes = Date.UTC(anoReferencia, mes + 1, 0);
+      const inicioTrabalhado = Math.max(inicioUTC, inicioMes);
+      const fimTrabalhado = Math.min(fimUTC, fimMes);
+      if (fimTrabalhado >= inicioTrabalhado) {
+        const dias = Math.round((fimTrabalhado - inicioTrabalhado) / diaMs) + 1;
+        if (dias >= 15) avos++;
+      }
+    }
+    return avos;
+  };
+  const avos13Calculados = calcularAvos13PorDatas(inicio13, fim13);
+  const avos13Combinados = calcularAvos13PorDatas(inicio13Combinado, fim13Combinado);
+
   const calcular13 = () => {
     if (!validarSaldoSalario('decimo-terceiro')) return;
     const salario = parseFloat(salarioBase13);
-    const meses = parseInt(mesesTrabalhados13, 10);
+    const meses = avos13Calculados;
 
-    if (!salario || !meses || meses < 1 || meses > 12) {
-        return alert("Preencha o salário e os meses trabalhados (1 a 12) corretamente!");
+    if (!Number.isFinite(salario) || salario <= 0 || meses === null) {
+        return alert('Informe o salário e as datas válidas de início e fim para o 13º!');
     }
 
     const valor13 = (salario / 12) * meses;
@@ -409,13 +442,13 @@ function App() {
     if (!validarSaldoSalario('ferias-decimo')) return;
     const salario = parseFloat(salarioBaseCombinado);
     const dias = parseInt(diasFeriasCombinado, 10);
-    const meses = parseInt(meses13Combinado, 10);
+    const meses = avos13Combinados;
 
     if (!salario || !dias || dias < 1 || dias > 30) {
       return alert('Preencha o salário e os dias (entre 1 e 30) corretamente!');
     }
-    if (!meses || meses < 1 || meses > 12) {
-      return alert('Preencha os meses trabalhados (1 a 12) corretamente!');
+    if (meses === null) {
+      return alert('Informe datas válidas de início e fim para o 13º!');
     }
 
     const valorDias = (salario / 30) * dias;
@@ -464,19 +497,22 @@ function App() {
 
     const diasTrabalhados = parseInt(demissao.split('-')[2], 10);
     const avosValidos = calcularAvosUnificados(admissao, demissao);
+    const avos13Validos = calcularAvos13PorDatas(admissao, demissao);
+    if (avos13Validos === null) return alert('Confira as datas de admissão e desligamento!');
 
     if (!validarSaldoSalario('rescisao')) return;
     const saldoSalarioOriginal = (salario / 30) * diasTrabalhados;
     const saldoSalario = calcularSaldoSalario('rescisao', salario, saldoSalarioOriginal);
-    const valorProporcional = tipoRescisao === 'justa_causa' ? 0 : (salario / 12) * avosValidos;
-    const decimoTerceiro = incluirDecimoRescisao ? valorProporcional : 0;
-    const feriasBase = incluirFeriasRescisao ? valorProporcional : 0;
+    const proporcionalFerias = tipoRescisao === 'justa_causa' ? 0 : (salario / 12) * avosValidos;
+    const proporcional13 = tipoRescisao === 'justa_causa' ? 0 : (salario / 12) * avos13Validos;
+    const decimoTerceiro = incluirDecimoRescisao ? proporcional13 : 0;
+    const feriasBase = incluirFeriasRescisao ? proporcionalFerias : 0;
     const tercoFerias = feriasBase / 3;
     const valorAviso = avisoPrevioIndenizado ? salario : 0;
 
     const totalLiquido = saldoSalario + decimoTerceiro + feriasBase + tercoFerias + valorAviso;
 
-    setResultadoRescisao({ saldoSalario, decimoTerceiro, ferias: feriasBase, tercoFerias, avisoPrevio: valorAviso, total: totalLiquido, avos: avosValidos });
+    setResultadoRescisao({ saldoSalario, decimoTerceiro, ferias: feriasBase, tercoFerias, avisoPrevio: valorAviso, total: totalLiquido, avos: avosValidos, avos13: avos13Validos });
   };
   const liquidoRescisaoFinal = (resultadoRescisao?.total || 0) + sumProvsRescisao - sumDescsRescisao;
 
@@ -1689,17 +1725,23 @@ function App() {
                                     className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
                                 />
                             </div>
+                            
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Meses Trabalhados no Ano</label>
-                                <input
-                                    type="number"
-                                    max="12"
-                                    min="1"
-                                    value={mesesTrabalhados13}
-                                    onChange={(e) => setMesesTrabalhados13(e.target.value)}
-                                    placeholder="Ex: 12"
-                                    className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-center"
-                                />
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Início do vínculo para o 13º</label>
+                                <input type="date" value={inicio13} onChange={(e) => { setInicio13(e.target.value); setResultado13(null); }}
+                                    className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Data final da apuração do 13º</label>
+                                <input type="date" value={fim13} onChange={(e) => { setFim13(e.target.value); setResultado13(null); }}
+                                    className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" />
+                            </div>
+                            <div className="md:col-span-2 bg-blue-50 border border-blue-100 rounded-lg p-4">
+                                <div className="flex flex-wrap justify-between items-center gap-2">
+                                    <span className="text-sm font-semibold text-slate-800">Avos do 13º (mínimo de 15 dias por mês)</span>
+                                    <span className="text-blue-700 font-bold">{avos13Calculados === null ? '--' : avos13Calculados}/12</span>
+                                </div>
+                                <p className="mt-1 text-xs text-slate-500">Ano de referência: {fim13 ? fim13.slice(0, 4) : 'Informe a data final'}</p>
                             </div>
                         </div>
 
@@ -1789,18 +1831,24 @@ function App() {
                                      className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-center"
                                  />
                              </div>
-                             <div>
-                                 <label className="block text-sm font-medium text-gray-700 mb-1">Meses Trabalhados no Ano</label>
-                                 <input
-                                     type="number"
-                                     min="1"
-                                     max="12"
-                                     value={meses13Combinado}
-                                     onChange={(e) => { setMeses13Combinado(e.target.value); setResultadoCombinado(null); }}
-                                     placeholder="Ex: 12"
-                                     className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-center"
-                                 />
-                             </div>
+                             
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Início do vínculo para o 13º</label>
+                                <input type="date" value={inicio13Combinado} onChange={(e) => { setInicio13Combinado(e.target.value); setResultadoCombinado(null); }}
+                                    className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Data final da apuração do 13º</label>
+                                <input type="date" value={fim13Combinado} onChange={(e) => { setFim13Combinado(e.target.value); setResultadoCombinado(null); }}
+                                    className="w-full border border-gray-300 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" />
+                            </div>
+                            <div className="md:col-span-2 bg-blue-50 border border-blue-100 rounded-lg p-4">
+                                <div className="flex flex-wrap justify-between items-center gap-2">
+                                    <span className="text-sm font-semibold text-slate-800">Avos do 13º (mínimo de 15 dias por mês)</span>
+                                    <span className="text-blue-700 font-bold">{avos13Combinados === null ? '--' : avos13Combinados}/12</span>
+                                </div>
+                                <p className="mt-1 text-xs text-slate-500">Ano de referência: {fim13Combinado ? fim13Combinado.slice(0, 4) : 'Informe a data final'}</p>
+                            </div>
                          </div>
 
                          {renderSaldoSalario('ferias-decimo', parseFloat(salarioBaseCombinado) || 0)}
@@ -2000,7 +2048,7 @@ function App() {
                             <div className="mt-8 p-4 md:p-6 bg-slate-50 rounded-xl border border-slate-200 text-sm space-y-4">
                                 <h4 className="font-bold text-lg text-slate-800 mb-4 border-b border-gray-200 pb-3">
                                     Resumo do Cálculo
-                                    <span className="text-sm font-normal text-gray-500 md:ml-2 block md:inline">({resultadoRescisao.avos} avos de direito)</span>
+                                    <span className="text-sm font-normal text-gray-500 md:ml-2 block md:inline">({resultadoRescisao.avos} avos de férias / {resultadoRescisao.avos13} avos de 13º)</span>
                                 </h4>
 
                                 {resultadoRescisao.saldoSalario > 0 && (
